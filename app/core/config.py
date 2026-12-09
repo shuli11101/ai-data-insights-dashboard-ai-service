@@ -16,8 +16,32 @@ class Settings(BaseSettings):
     deepseek_base_url: str = "https://api.deepseek.com"
     deepseek_model: str = "deepseek-chat"
 
+    # 备用通道（可选）：主通道失败且尚未输出内容时自动切换；需 OpenAI 兼容协议
+    fallback_name: str = "fallback"
+    fallback_api_key: str = ""
+    fallback_base_url: str = "https://api.moonshot.cn/v1"
+    fallback_model: str = "kimi-chat"
+
     # 单次模型请求超时（秒），需小于 Java 侧 stream-timeout
     request_timeout: float = 120.0
+
+    # 建立连接超时（秒）：上游域名解析或握手卡住时尽快失败
+    connect_timeout: float = 5.0
+
+    # 首包与块间超时（秒）：上游连上了但不回数据时用它判定失败，避免干等整个 request_timeout
+    first_token_timeout: float = 20.0
+
+    # SDK 隐式重试次数；默认 0，把重试交给业务层，便于后续做降级切换
+    max_retries: int = 0
+
+    # 业务层尝试次数（含首次），2 表示失败后最多再试 1 次；已输出内容后不再重试
+    max_attempts: int = 2
+
+    # 熔断：同一通道连续失败多少次后进入冷却
+    circuit_fail_threshold: int = 3
+
+    # 熔断冷却时长（秒），期间跳过该通道，到期自动恢复尝试
+    circuit_cooldown: float = 60.0
 
     # 上下文最多携带的历史消息条数
     max_history: int = 20
