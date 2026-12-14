@@ -9,6 +9,13 @@ class Settings(BaseSettings):
     # 内部调用鉴权，必须与 Java 侧 app.ai.internal-token 完全一致
     internal_token: str = "change-me"
 
+    # JD 向量召回按需开启。编码由本机 CPU 完成。
+    vector_enabled: bool = False
+    chroma_host: str = "127.0.0.1"
+    chroma_port: int = 8002
+    embedding_cache: str | None = None
+    vector_min_similarity: float = 0.62
+
     # 通道：fake 返回假数据流（联调、不花钱）；deepseek 调用真实模型
     provider: str = "fake"
 

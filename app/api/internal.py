@@ -8,13 +8,16 @@ import asyncio
 import json
 import logging
 import uuid
+from typing import Literal
 
 from fastapi import APIRouter, Header, HTTPException, Response
 from fastapi.responses import StreamingResponse
+from pydantic import BaseModel, Field, ValidationError
 
 from app.core.config import settings
 from app.prompts import meta
 from app.schemas.chat import ChatStreamRequest, ReportRequest
+from app.services.job_vectors import search_jobs
 from app.services.llm import complete_chat, stream_chat
 
 logger = logging.getLogger(__name__)
@@ -31,6 +34,84 @@ def _verify(token: str | None) -> None:
 def _sse(event: str, data: dict) -> str:
     """SSE 帧：一行 event、一行 data、一个空行结束。"""
     return f"event: {event}\ndata: {json.dumps(data, ensure_ascii=False)}\n\n"
+
+
+class JobRewriteRequest(BaseModel):
+    # 只接收用户原话，提示词由服务端选择。
+    query: str = Field(min_length=1, max_length=2048, pattern=r"\S")
+
+
+class JobRewriteResult(BaseModel):
+    # 限制模型能返回的分类和关键词数量。
+    intent: Literal["SEARCH", "CLARIFY", "OUT_OF_SCOPE"]
+    keywords: list[str] = Field(max_length=6)
+    # 普通查询没有分组，默认使用空列表。每个子列表代表一个必选条件。
+    keywordGroups: list[list[str]] = Field(default_factory=list, max_length=6)
+    rewrittenQuery: str = Field(max_length=2048)
+
+
+@router.post("/jobs/rewrite")
+async def rewrite_job_query(
+    req: JobRewriteRequest,
+    x_internal_token: str | None = Header(default=None, alias="X-Internal-Token"),
+) -> JobRewriteResult:
+    """一次模型调用完成意图分类和查询改写。"""
+    _verify(x_internal_token)
+    messages = [{"role": "user", "content": req.query.strip()}]
+    try:
+        content = await complete_chat(messages, "jobSearchRewrite")
+    except Exception:
+        logger.exception("岗位查询改写服务调用失败")
+        raise HTTPException(status_code=503, detail="Job rewrite unavailable")
+
+    # 把模型返回的 JSON 字符串转成对象，校验失败时交给调用方回退。
+    try:
+        result = JobRewriteResult.model_validate_json(content)
+    except ValidationError:
+        raise HTTPException(status_code=502, detail="Invalid job rewrite response")
+
+    # 问候和待澄清的问题不应携带检索条件。
+    if result.intent != "SEARCH":
+        result.keywords = []
+        result.keywordGroups = []
+        result.rewrittenQuery = ""
+        return result
+
+    # 分组必须至少有两个条件，每组包含原词和最多两个同义词。
+    if result.keywordGroups:
+        if len(result.keywordGroups) < 2:
+            raise HTTPException(status_code=502, detail="Expected multiple keyword groups")
+        for group in result.keywordGroups:
+            if not 1 <= len(group) <= 3 or any(not word.strip() for word in group):
+                raise HTTPException(status_code=502, detail="Invalid keyword group")
+        # 避免下游把多个必选条件当成普通任选词。
+        result.keywords = []
+
+    if not result.rewrittenQuery.strip():
+        result.rewrittenQuery = req.query.strip()
+    return result
+
+
+class JobVectorQuery(BaseModel):
+    query: str = Field(min_length=1, max_length=2048)
+    city: str | None = Field(default=None, max_length=50)
+    candidateIds: list[int] | None = Field(default=None, max_length=5)
+
+
+@router.post("/jobs/vector-search")
+def job_vector_search(
+    req: JobVectorQuery,
+    x_internal_token: str | None = Header(default=None, alias="X-Internal-Token"),
+) -> dict:
+    """在线检索使用本地编码模型。阻塞计算由 FastAPI 线程池执行。"""
+    _verify(x_internal_token)
+    if not settings.vector_enabled:
+        return {"hits": []}
+    try:
+        return {"hits": search_jobs(req.query, req.city, req.candidateIds)}
+    except Exception:
+        logger.exception("JD 向量检索失败")
+        raise HTTPException(status_code=503, detail="JD vector search unavailable")
 
 # 聊天流
 @router.post("/chat/stream")

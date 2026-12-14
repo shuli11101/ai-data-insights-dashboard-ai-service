@@ -14,6 +14,7 @@ venv/
 ### 运行产物 ###
 logs/
 *.log
+.chroma-data/
 
 ### IDE ###
 .idea/
