@@ -11,6 +11,8 @@ class Settings(BaseSettings):
 
     # JD 向量召回按需开启。编码由本机 CPU 完成。
     vector_enabled: bool = False
+    # 技能候选只辅助查询改写，可独立于 JD 检索开启。
+    skill_vector_enabled: bool = False
     chroma_host: str = "127.0.0.1"
     chroma_port: int = 8002
     embedding_cache: str | None = None

@@ -25,18 +25,18 @@ def load_skills(connection) -> dict:
     # 从标准技能表出发，用左连接保留没有匹配标签的技能。
     with connection.cursor() as cursor:
         cursor.execute("""
-            SELECT s.code, s.name, t.tag
+            SELECT s.code, s.name, s.ai_description, t.tag
             FROM skill_dict s
             LEFT JOIN tag_skill_map t ON t.skill_code = s.code
             ORDER BY s.code, BINARY t.tag
         """)
-        # 一次取回查询结果，每行依次包含技能编码、标准名称和一个关联标签。
+        # 同一技能可能对应多行标签，名称和描述只需保留一次。
         rows = cursor.fetchall()
 
     # skills 按编码保存最终结果，seen 为每个技能单独记录已出现的词。
     skills = {}
     seen = {}
-    for code, name, tag in rows:
+    for code, name, description, tag in rows:
         # 跳过缺少编码或有效名称的记录，避免不同技能被合并到同一个空键下。
         name = clean_text(name)
         if not code or not name:
@@ -44,7 +44,7 @@ def load_skills(connection) -> dict:
 
         # 先保留标准技能，即使没有关联标签也能进入词库。
         if code not in skills:
-            skills[code] = {"name": name, "tags": []}
+            skills[code] = {"name": name, "description": clean_text(description), "tags": []}
             # 先把标准名称放入去重集合，防止它再次出现在自己的标签列表中。
             seen[code] = {name.casefold()}
 
@@ -57,8 +57,13 @@ def load_skills(connection) -> dict:
 
 
 def skill_text(skill: dict) -> str:
-    """编码和存储使用同一段文本，标准名放在关联标签前面。"""
-    return "、".join([skill["name"]] + skill["tags"])
+    """将名称、标签和技能描述拼成编码与存储共用的文本。"""
+    text = "、".join([skill["name"]] + skill["tags"])
+    # 新技能可能还没生成描述，此时保留原来的文本格式。
+    description = skill.get("description")
+    if description:
+        text += "。" + description
+    return text
 
 
 def encode_skills(skills: dict) -> dict[str, list[float]]:

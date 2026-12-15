@@ -21,7 +21,7 @@ def skill_collection():
 
 
 def search_skills(query: str) -> list[dict]:
-    """按相似度从高到低返回最多十个候选，供独立评估。"""
+    """按相似度返回最多十个候选技能，供岗位查询改写参考。"""
     # 空问题或空集合无需加载模型。
     query = query.strip()
     if not query:
