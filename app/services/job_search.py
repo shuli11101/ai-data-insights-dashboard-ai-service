@@ -93,8 +93,14 @@ async def rewrite_query(req: JobRewriteRequest) -> JobRewriteResult:
     except ValidationError:
         raise InvalidModelOutput("Invalid job rewrite response")
 
-    # 问候和待澄清的问题不应携带检索条件。
+    # 没有历史依据时丢弃模型推测的画像，普通检索也不携带回顾数据。
+    has_history = bool((req.summary or "").strip()) or any(m.role == "user" for m in req.history)
+    if result.intent != "REVIEW" or not has_history:
+        result.review = None
+
+    # 回顾、问候和待澄清的问题都不直接携带 SQL 检索条件。
     if result.intent != "SEARCH":
+        result.filters = None
         result.keywords = []
         result.keywordGroups = []
         result.rewrittenQuery = ""
